@@ -26,7 +26,7 @@
 
       window.addEventListener("keydown", (e) => {
         const key = e.code;
-        if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(key)) {
+        if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "Tab"].includes(key)) {
           e.preventDefault();
         }
         if (!this.keys.has(key)) {
@@ -123,17 +123,71 @@
       this.lastTimestamp = 0;
       this.rafId = null;
 
-      this.player = {
-        x: GAME_WIDTH / 2,
-        y: GAME_HEIGHT / 2,
-        radius: 22,
-        speed: 280,
-        spoolAngle: 0,
-        windLevel: 0.25, // 0..1 visible thread wound on spool
-        isWinding: false,
-      };
-
-      this.anchor = { x: GAME_WIDTH / 2, y: 122 };
+      // Multiple bobbins positioned across the grain elevator terraces,
+      // each with its own distinct pulley anchor point
+      this.bobbins = [
+        {
+          id: 1,
+          label: "West",
+          x: 115,
+          y: 196,
+          startX: 115,
+          startY: 196,
+          radius: 20,
+          speed: 280,
+          spoolAngle: 0,
+          windLevel: 0.35,
+          isWinding: false,
+          color: "#fbbf24",
+          anchor: { x: 103, y: 122 },
+        },
+        {
+          id: 2,
+          label: "Headhouse",
+          x: 400,
+          y: 295,
+          startX: 400,
+          startY: 295,
+          radius: 22,
+          speed: 280,
+          spoolAngle: 0,
+          windLevel: 0.25,
+          isWinding: false,
+          color: "#38bdf8",
+          anchor: { x: 400, y: 122 },
+        },
+        {
+          id: 3,
+          label: "East",
+          x: 685,
+          y: 196,
+          startX: 685,
+          startY: 196,
+          radius: 20,
+          speed: 280,
+          spoolAngle: 0,
+          windLevel: 0.35,
+          isWinding: false,
+          color: "#34d399",
+          anchor: { x: 697, y: 122 },
+        },
+        {
+          id: 4,
+          label: "Lower",
+          x: 400,
+          y: 470,
+          startX: 400,
+          startY: 470,
+          radius: 20,
+          speed: 280,
+          spoolAngle: 0,
+          windLevel: 0.4,
+          isWinding: false,
+          color: "#f472b6",
+          anchor: { x: 400, y: 333 },
+        },
+      ];
+      this.activeBobbinIndex = 1; // Headhouse center bobbin selected by default
 
       this.target = {
         x: 200,
@@ -213,13 +267,20 @@
       this.syncOverlays();
     }
 
+    get player() {
+      return this.bobbins[this.activeBobbinIndex];
+    }
+
     reset() {
       this.score = 0;
-      this.player.x = GAME_WIDTH / 2;
-      this.player.y = GAME_HEIGHT / 2;
-      this.player.spoolAngle = 0;
-      this.player.windLevel = 0.25;
-      this.player.isWinding = false;
+      for (const b of this.bobbins) {
+        b.x = b.startX;
+        b.y = b.startY;
+        b.spoolAngle = 0;
+        b.windLevel = b.id === 2 ? 0.25 : 0.35;
+        b.isWinding = false;
+      }
+      this.activeBobbinIndex = 1;
       this.spawnTarget();
       this.syncHud();
       this.setState(GameState.PLAYING);
@@ -256,6 +317,29 @@
 
       if (this.state !== GameState.PLAYING) {
         return;
+      }
+
+      // Switch active bobbin with Tab or 1-4 keys
+      if (this.input.wasPressed("Tab")) {
+        this.activeBobbinIndex = (this.activeBobbinIndex + 1) % this.bobbins.length;
+      }
+      for (let i = 0; i < this.bobbins.length; i++) {
+        if (this.input.wasPressed(`Digit${i + 1}`)) {
+          this.activeBobbinIndex = i;
+        }
+      }
+
+      // Clicking directly on another bobbin selects it
+      if (this.input.mouse.down) {
+        for (let i = 0; i < this.bobbins.length; i++) {
+          if (i === this.activeBobbinIndex) continue;
+          const b = this.bobbins[i];
+          const d = Math.hypot(this.input.mouse.x - b.x, this.input.mouse.y - b.y);
+          if (d <= b.radius + 8) {
+            this.activeBobbinIndex = i;
+            break;
+          }
+        }
       }
 
       // Precision alignment modifier (Shift slows movement for exact positioning)
@@ -322,6 +406,14 @@
         this.player.windLevel = Math.max(0.1, this.player.windLevel - dt * 0.03);
       } else if (!this.input.isDown("KeyQ", "KeyE")) {
         this.player.spoolAngle += dt * 0.6;
+      }
+
+      // Idle gentle spin for inactive bobbins
+      for (let i = 0; i < this.bobbins.length; i++) {
+        if (i !== this.activeBobbinIndex) {
+          this.bobbins[i].isWinding = false;
+          this.bobbins[i].spoolAngle += dt * 0.35;
+        }
       }
 
       // Simple circle-circle collision with collectible target
@@ -731,29 +823,37 @@
     }
 
     renderPlayer(ctx) {
-      const p = this.player;
+      for (let i = 0; i < this.bobbins.length; i++) {
+        if (i === this.activeBobbinIndex) continue;
+        this.renderBobbin(ctx, this.bobbins[i], false);
+      }
+      // Draw the active bobbin last so it sits cleanly on top
+      this.renderBobbin(ctx, this.player, true);
+    }
 
-      // 1. Visible golden thread connecting headhouse anchor to the bobbin spool
+    renderBobbin(ctx, p, isActive) {
+      // 1. Visible thread connecting this bobbin's distinct anchor to the spool
       ctx.save();
-      const midX = (this.anchor.x + p.x) * 0.5;
-      const midY = (this.anchor.y + p.y) * 0.5 + (p.isWinding ? 0 : 10);
+      const midX = (p.anchor.x + p.x) * 0.5;
+      const midY = (p.anchor.y + p.y) * 0.5 + (p.isWinding ? 0 : 10);
 
       // Anchor pulley wheel
-      ctx.fillStyle = "#4b3c31";
-      ctx.strokeStyle = "#d97706";
-      ctx.lineWidth = 2;
+      ctx.fillStyle = "#3a2e25";
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = isActive ? 2.5 : 1.75;
       ctx.beginPath();
-      ctx.arc(this.anchor.x, this.anchor.y, 7, 0, Math.PI * 2);
+      ctx.arc(p.anchor.x, p.anchor.y, 7, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
       // Thread line
-      ctx.strokeStyle = p.isWinding ? "#fde68a" : "rgba(251, 191, 36, 0.85)";
-      ctx.lineWidth = 2.5;
-      ctx.shadowColor = "rgba(251, 191, 36, 0.5)";
-      ctx.shadowBlur = p.isWinding ? 10 : 4;
+      ctx.strokeStyle = p.color;
+      ctx.globalAlpha = isActive ? 1 : 0.62;
+      ctx.lineWidth = isActive ? 2.6 : 1.8;
+      ctx.shadowColor = p.color;
+      ctx.shadowBlur = p.isWinding ? 12 : isActive ? 6 : 2;
       ctx.beginPath();
-      ctx.moveTo(this.anchor.x, this.anchor.y);
+      ctx.moveTo(p.anchor.x, p.anchor.y);
       ctx.quadraticCurveTo(midX, midY, p.x, p.y - 6);
       ctx.stroke();
       ctx.restore();
@@ -761,16 +861,18 @@
       // 2. Winding gauge ring around the bobbin
       ctx.save();
       const gaugeRadius = p.radius + 9;
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
-      ctx.lineWidth = 4;
+      ctx.strokeStyle = isActive
+        ? "rgba(255, 255, 255, 0.22)"
+        : "rgba(255, 255, 255, 0.1)";
+      ctx.lineWidth = isActive ? 4 : 3;
       ctx.beginPath();
       ctx.arc(p.x, p.y, gaugeRadius, 0, Math.PI * 2);
       ctx.stroke();
 
       const startAngle = -Math.PI / 2;
       const endAngle = startAngle + Math.PI * 2 * p.windLevel;
-      ctx.strokeStyle = p.windLevel >= 0.9 ? "#34d399" : "#fbbf24";
-      ctx.lineWidth = 4;
+      ctx.strokeStyle = p.windLevel >= 0.9 ? "#34d399" : p.color;
+      ctx.lineWidth = isActive ? 4 : 3;
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.arc(p.x, p.y, gaugeRadius, startAngle, endAngle);
@@ -782,7 +884,6 @@
       ctx.translate(p.x, p.y);
       ctx.rotate(p.spoolAngle);
 
-      // Outer wooden flange
       const flangeGrad = ctx.createRadialGradient(-4, -4, 3, 0, 0, p.radius);
       flangeGrad.addColorStop(0, "#b45309");
       flangeGrad.addColorStop(0.7, "#78350f");
@@ -791,16 +892,18 @@
       ctx.beginPath();
       ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
       ctx.fill();
-      ctx.lineWidth = 2.5;
-      ctx.strokeStyle = "#fde68a";
+      ctx.lineWidth = isActive ? 2.5 : 1.5;
+      ctx.strokeStyle = isActive ? "#fef3c7" : "rgba(253, 230, 138, 0.65)";
       ctx.stroke();
 
-      // Wound golden thread thickness scales with windLevel
-      const threadRadius = 8 + p.windLevel * (p.radius - 10);
-      ctx.fillStyle = "#f59e0b";
+      // Wound thread thickness scales with windLevel
+      const threadRadius = 7 + p.windLevel * (p.radius - 9);
+      ctx.fillStyle = p.color;
+      ctx.globalAlpha = 0.85;
       ctx.beginPath();
       ctx.arc(0, 0, threadRadius, 0, Math.PI * 2);
       ctx.fill();
+      ctx.globalAlpha = 1;
 
       // Winding spoke markers so rotation is clearly visible
       ctx.strokeStyle = "#fef3c7";
@@ -818,20 +921,22 @@
       ctx.beginPath();
       ctx.arc(0, 0, 6, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = "#fcd34d";
+      ctx.strokeStyle = p.color;
       ctx.lineWidth = 1.5;
       ctx.stroke();
       ctx.restore();
 
-      // 4. Compact winding % indicator beneath the bobbin
+      // 4. Compact label & winding % indicator beneath the bobbin
       ctx.save();
       const pct = Math.round(p.windLevel * 100);
       ctx.font = "700 11px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
-      ctx.fillStyle = p.isWinding ? "#fef3c7" : "#d6c3a5";
+      ctx.fillStyle = isActive ? "#fef3c7" : "rgba(214, 195, 165, 0.72)";
       ctx.fillText(
-        `${p.isWinding ? "WINDING" : "SPOOL"} ${pct}%`,
+        isActive
+          ? `[${p.id}] ${p.isWinding ? "WINDING" : p.label.toUpperCase()} ${pct}%`
+          : `[${p.id}] ${pct}%`,
         p.x,
         p.y + gaugeRadius + 6
       );
