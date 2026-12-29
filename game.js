@@ -17,6 +17,12 @@
     constructor() {
       this.keys = new Set();
       this.justPressed = new Set();
+      this.mouse = {
+        x: GAME_WIDTH / 2,
+        y: GAME_HEIGHT / 2,
+        down: false,
+        inside: false,
+      };
 
       window.addEventListener("keydown", (e) => {
         const key = e.code;
@@ -36,6 +42,44 @@
       window.addEventListener("blur", () => {
         this.keys.clear();
         this.justPressed.clear();
+        this.mouse.down = false;
+      });
+    }
+
+    attachCanvas(canvas) {
+      const toGameCoords = (e) => {
+        const rect = canvas.getBoundingClientRect();
+        return {
+          x: ((e.clientX - rect.left) / rect.width) * GAME_WIDTH,
+          y: ((e.clientY - rect.top) / rect.height) * GAME_HEIGHT,
+        };
+      };
+
+      canvas.addEventListener("mousemove", (e) => {
+        const pt = toGameCoords(e);
+        this.mouse.x = Math.max(0, Math.min(GAME_WIDTH, pt.x));
+        this.mouse.y = Math.max(0, Math.min(GAME_HEIGHT, pt.y));
+        this.mouse.inside = true;
+      });
+
+      canvas.addEventListener("mousedown", (e) => {
+        if (e.button === 0) {
+          const pt = toGameCoords(e);
+          this.mouse.x = Math.max(0, Math.min(GAME_WIDTH, pt.x));
+          this.mouse.y = Math.max(0, Math.min(GAME_HEIGHT, pt.y));
+          this.mouse.down = true;
+          this.mouse.inside = true;
+        }
+      });
+
+      window.addEventListener("mouseup", (e) => {
+        if (e.button === 0) {
+          this.mouse.down = false;
+        }
+      });
+
+      canvas.addEventListener("mouseleave", () => {
+        this.mouse.inside = false;
       });
     }
 
@@ -98,6 +142,7 @@
       };
 
       this.configureCanvas();
+      this.input.attachCanvas(this.canvas);
       this.bindMenuButtons();
       this.syncHud();
       this.syncOverlays();
@@ -213,7 +258,11 @@
         return;
       }
 
-      // Player movement vector
+      // Precision alignment modifier (Shift slows movement for exact positioning)
+      const precision = this.input.isDown("ShiftLeft", "ShiftRight");
+      const moveSpeed = precision ? this.player.speed * 0.35 : this.player.speed;
+
+      // Keyboard movement vector
       let dx = 0;
       let dy = 0;
       if (this.input.isDown("ArrowLeft", "KeyA")) dx -= 1;
@@ -227,8 +276,33 @@
         dy *= invLen;
       }
 
-      this.player.x += dx * this.player.speed * dt;
-      this.player.y += dy * this.player.speed * dt;
+      const usingKeyboard = dx !== 0 || dy !== 0;
+      if (usingKeyboard) {
+        this.player.x += dx * moveSpeed * dt;
+        this.player.y += dy * moveSpeed * dt;
+      }
+
+      // Mouse drag/click movement for accurate alignment
+      let usingMouse = false;
+      if (this.input.mouse.down && !usingKeyboard) {
+        const toX = this.input.mouse.x - this.player.x;
+        const toY = this.input.mouse.y - this.player.y;
+        const dist = Math.hypot(toX, toY);
+        if (dist > 1) {
+          usingMouse = true;
+          const step = Math.min(dist, moveSpeed * 1.15 * dt);
+          this.player.x += (toX / dist) * step;
+          this.player.y += (toY / dist) * step;
+        }
+      }
+
+      // Manual spool alignment rotation (Q / E)
+      if (this.input.isDown("KeyQ")) {
+        this.player.spoolAngle -= dt * (precision ? 2.2 : 5.5);
+      }
+      if (this.input.isDown("KeyE")) {
+        this.player.spoolAngle += dt * (precision ? 2.2 : 5.5);
+      }
 
       // Clamp player within canvas bounds
       const r = this.player.radius;
@@ -236,7 +310,7 @@
       this.player.y = Math.max(r, Math.min(GAME_HEIGHT - r, this.player.y));
 
       // Bobbin spool rotation & winding state
-      const moving = dx !== 0 || dy !== 0;
+      const moving = usingKeyboard || usingMouse;
       const manualWind = this.input.isDown("Space");
       this.player.isWinding = moving || manualWind;
 
@@ -246,7 +320,7 @@
       } else if (moving) {
         this.player.spoolAngle += dt * (dx !== 0 ? Math.sign(dx) * 6.5 : 5);
         this.player.windLevel = Math.max(0.1, this.player.windLevel - dt * 0.03);
-      } else {
+      } else if (!this.input.isDown("KeyQ", "KeyE")) {
         this.player.spoolAngle += dt * 0.6;
       }
 
@@ -269,6 +343,7 @@
 
     render(ctx) {
       this.renderEnvironment(ctx);
+      this.renderAlignmentGuide(ctx);
       this.renderTarget(ctx);
       this.renderPlayer(ctx);
 
@@ -277,6 +352,42 @@
       } else if (this.state === GameState.GAME_OVER) {
         this.renderOverlay(ctx, "GAME OVER", "Press Enter or Space to restart");
       }
+    }
+
+    renderAlignmentGuide(ctx) {
+      if (this.state !== GameState.PLAYING || !this.input.mouse.inside) return;
+
+      const mx = this.input.mouse.x;
+      const my = this.input.mouse.y;
+
+      ctx.save();
+      // Dashed alignment guide line from bobbin to cursor
+      ctx.strokeStyle = this.input.mouse.down
+        ? "rgba(253, 230, 138, 0.55)"
+        : "rgba(251, 191, 36, 0.28)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.moveTo(this.player.x, this.player.y);
+      ctx.lineTo(mx, my);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Subtle crosshair at mouse position
+      ctx.strokeStyle = this.input.mouse.down ? "#fde68a" : "rgba(251, 191, 36, 0.65)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(mx, my, 9, 0, Math.PI * 2);
+      ctx.moveTo(mx - 14, my);
+      ctx.lineTo(mx - 5, my);
+      ctx.moveTo(mx + 5, my);
+      ctx.lineTo(mx + 14, my);
+      ctx.moveTo(mx, my - 14);
+      ctx.lineTo(mx, my - 5);
+      ctx.moveTo(mx, my + 5);
+      ctx.lineTo(mx, my + 14);
+      ctx.stroke();
+      ctx.restore();
     }
 
     renderEnvironment(ctx) {
