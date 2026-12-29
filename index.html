@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>2D HTML5 Canvas Game</title>
+  <title>Granary bobbin</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <main class="game-wrapper">
     <header class="game-header">
-      <h1>Canvas Starter</h1>
+      <h1>Granary bobbin</h1>
       <div class="hud">
         <span>Score: <strong id="score">0</strong></span>
         <span>Best: <strong id="best-score">0</strong></span>
@@ -18,7 +18,48 @@
     </header>
 
     <div class="canvas-container">
-      <canvas id="gameCanvas" width="800" height="600" aria-label="2D Game Canvas"></canvas>
+      <canvas id="gameCanvas" width="800" height="600" aria-label="Granary bobbin Game Canvas"></canvas>
+
+      <!-- Main Menu Overlay -->
+      <section class="overlay" id="menu-overlay" aria-label="Main Menu">
+        <div class="menu-card">
+          <div class="emblem" aria-hidden="true"></div>
+          <h2 class="game-title">Granary bobbin</h2>
+          <p class="game-subtitle">Gather the golden harvest</p>
+          <div class="menu-buttons">
+            <button type="button" class="btn btn-primary" id="btn-play">Play</button>
+            <button type="button" class="btn btn-secondary" id="btn-instructions">Instructions</button>
+            <button type="button" class="btn btn-ghost" id="btn-exit">Exit</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Instructions Overlay -->
+      <section class="overlay hidden" id="instructions-overlay" aria-label="Instructions">
+        <div class="menu-card info-card">
+          <h2 class="panel-title">Instructions</h2>
+          <ul class="instructions-list">
+            <li>Move the bobbin using <kbd>WASD</kbd> or <kbd>Arrow</kbd> keys.</li>
+            <li>Collect the glowing golden grains to earn points.</li>
+            <li>Press <kbd>P</kbd> or <kbd>Esc</kbd> anytime to pause the game.</li>
+            <li>Beat your best score stored automatically on this device.</li>
+          </ul>
+          <div class="menu-buttons">
+            <button type="button" class="btn btn-primary" id="btn-instructions-back">Back to Menu</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Exit Overlay -->
+      <section class="overlay hidden" id="exit-overlay" aria-label="Exit Screen">
+        <div class="menu-card info-card">
+          <h2 class="panel-title">Thanks for playing!</h2>
+          <p class="game-subtitle">You may close this browser tab, or return to the menu.</p>
+          <div class="menu-buttons">
+            <button type="button" class="btn btn-primary" id="btn-exit-return">Return to Menu</button>
+          </div>
+        </div>
+      </section>
     </div>
 
     <footer class="controls-hint">

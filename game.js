@@ -62,6 +62,16 @@
       this.bestScoreEl = document.getElementById("best-score");
       this.stateBadgeEl = document.getElementById("state-badge");
 
+      this.menuOverlay = document.getElementById("menu-overlay");
+      this.instructionsOverlay = document.getElementById("instructions-overlay");
+      this.exitOverlay = document.getElementById("exit-overlay");
+
+      this.btnPlay = document.getElementById("btn-play");
+      this.btnInstructions = document.getElementById("btn-instructions");
+      this.btnExit = document.getElementById("btn-exit");
+      this.btnInstructionsBack = document.getElementById("btn-instructions-back");
+      this.btnExitReturn = document.getElementById("btn-exit-return");
+
       this.state = GameState.MENU;
       this.score = 0;
       this.bestScore = Number(localStorage.getItem("canvas_starter_best") || 0);
@@ -83,10 +93,43 @@
       };
 
       this.configureCanvas();
+      this.bindMenuButtons();
       this.syncHud();
+      this.syncOverlays();
       this.spawnTarget();
 
       window.addEventListener("resize", () => this.configureCanvas());
+    }
+
+    bindMenuButtons() {
+      this.btnPlay.addEventListener("click", () => this.reset());
+      this.btnInstructions.addEventListener("click", () => {
+        this.menuOverlay.classList.add("hidden");
+        this.exitOverlay.classList.add("hidden");
+        this.instructionsOverlay.classList.remove("hidden");
+      });
+      this.btnInstructionsBack.addEventListener("click", () => {
+        this.instructionsOverlay.classList.add("hidden");
+        this.menuOverlay.classList.remove("hidden");
+      });
+      this.btnExit.addEventListener("click", () => {
+        this.menuOverlay.classList.add("hidden");
+        this.instructionsOverlay.classList.add("hidden");
+        this.exitOverlay.classList.remove("hidden");
+      });
+      this.btnExitReturn.addEventListener("click", () => {
+        this.exitOverlay.classList.add("hidden");
+        this.menuOverlay.classList.remove("hidden");
+      });
+    }
+
+    syncOverlays() {
+      const showMenu = this.state === GameState.MENU;
+      this.menuOverlay.classList.toggle("hidden", !showMenu);
+      if (!showMenu) {
+        this.instructionsOverlay.classList.add("hidden");
+        this.exitOverlay.classList.add("hidden");
+      }
     }
 
     configureCanvas() {
@@ -117,6 +160,7 @@
     setState(newState) {
       this.state = newState;
       this.syncHud();
+      this.syncOverlays();
     }
 
     reset() {
@@ -208,9 +252,7 @@
       this.renderTarget(ctx);
       this.renderPlayer(ctx);
 
-      if (this.state === GameState.MENU) {
-        this.renderOverlay(ctx, "CANVAS STARTER", "Press Enter or Space to start");
-      } else if (this.state === GameState.PAUSED) {
+      if (this.state === GameState.PAUSED) {
         this.renderOverlay(ctx, "PAUSED", "Press P or Escape to resume");
       } else if (this.state === GameState.GAME_OVER) {
         this.renderOverlay(ctx, "GAME OVER", "Press Enter or Space to restart");
