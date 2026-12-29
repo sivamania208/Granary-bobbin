@@ -189,6 +189,17 @@
       ];
       this.activeBobbinIndex = 1; // Headhouse center bobbin selected by default
 
+      // Thread routing & designated winding sequence
+      this.threadPath = [1]; // Ordered bobbin indices currently connected by thread
+      this.designatedOrder = [0, 1, 2, 3]; // Target bobbin order to wind
+      this.designatedStep = 0;
+      this.threadMessage = "";
+      this.threadMessageTimer = 0;
+
+      // Spool system with limited thread capacity
+      this.threadMax = 100;
+      this.threadRemaining = 100;
+
       this.target = {
         x: 200,
         y: 180,
@@ -281,6 +292,12 @@
         b.isWinding = false;
       }
       this.activeBobbinIndex = 1;
+      this.threadPath = [1];
+      this.designatedOrder = [0, 1, 2, 3];
+      this.designatedStep = 0;
+      this.threadRemaining = this.threadMax;
+      this.threadMessage = "Wind thread to [1] West";
+      this.threadMessageTimer = 3;
       this.spawnTarget();
       this.syncHud();
       this.setState(GameState.PLAYING);
@@ -319,7 +336,26 @@
         return;
       }
 
-      // Switch active bobbin with Tab or 1-4 keys
+      // Update feedback message timer
+      if (this.threadMessageTimer > 0) {
+        this.threadMessageTimer = Math.max(0, this.threadMessageTimer - dt);
+      }
+
+      // Reset thread routing with R (rewinds spool back to full capacity)
+      if (this.input.wasPressed("KeyR")) {
+        this.threadPath = [this.activeBobbinIndex];
+        this.designatedStep = 0;
+        this.threadRemaining = this.threadMax;
+        this.showThreadMessage(`Spool rewound at [${this.player.id}] ${this.player.label}`);
+      }
+
+      // Link/wind thread from current bobbin to another when switching with C or clicking nearby
+      if (this.input.wasPressed("KeyC")) {
+        const nextIdx = (this.activeBobbinIndex + 1) % this.bobbins.length;
+        this.connectThreadTo(nextIdx);
+      }
+
+      // Switch active bobbin with Tab or 1-4 keys (and wind thread if newly selected)
       if (this.input.wasPressed("Tab")) {
         this.activeBobbinIndex = (this.activeBobbinIndex + 1) % this.bobbins.length;
       }
@@ -329,14 +365,27 @@
         }
       }
 
-      // Clicking directly on another bobbin selects it
+      // Clicking directly on another bobbin selects it and routes thread to it
       if (this.input.mouse.down) {
         for (let i = 0; i < this.bobbins.length; i++) {
           if (i === this.activeBobbinIndex) continue;
           const b = this.bobbins[i];
           const d = Math.hypot(this.input.mouse.x - b.x, this.input.mouse.y - b.y);
           if (d <= b.radius + 8) {
-            this.activeBobbinIndex = i;
+            this.connectThreadTo(i);
+            break;
+          }
+        }
+      }
+
+      // Auto-link when moving the active bobbin close to another bobbin and pressing Space/F
+      if (this.input.wasPressed("KeyF")) {
+        for (let i = 0; i < this.bobbins.length; i++) {
+          if (i === this.activeBobbinIndex) continue;
+          const b = this.bobbins[i];
+          const d = Math.hypot(this.player.x - b.x, this.player.y - b.y);
+          if (d <= this.player.radius + b.radius + 36) {
+            this.connectThreadTo(i);
             break;
           }
         }
@@ -424,6 +473,7 @@
       if (distX * distX + distY * distY <= hitDist * hitDist) {
         this.score += 1;
         this.player.windLevel = Math.min(1, this.player.windLevel + 0.15);
+        this.threadRemaining = Math.min(this.threadMax, this.threadRemaining + 15);
         if (this.score > this.bestScore) {
           this.bestScore = this.score;
           localStorage.setItem("canvas_starter_best", String(this.bestScore));
@@ -433,16 +483,223 @@
       }
     }
 
+    showThreadMessage(text, duration = 2.4) {
+      this.threadMessage = text;
+      this.threadMessageTimer = duration;
+    }
+
+    connectThreadTo(bobbinIndex) {
+      const target = this.bobbins[bobbinIndex];
+      const lastIdx = this.threadPath[this.threadPath.length - 1];
+
+      if (lastIdx !== bobbinIndex) {
+        const fromBobbin = this.bobbins[lastIdx];
+        const dist = Math.hypot(target.x - fromBobbin.x, target.y - fromBobbin.y);
+        const cost = Math.max(8, Math.round(dist * 0.06));
+
+        if (this.threadRemaining < cost) {
+          this.showThreadMessage(`Low thread (${Math.round(this.threadRemaining)}/${this.threadMax}) — Press R to rewind`);
+          return;
+        }
+
+        this.threadRemaining = Math.max(0, this.threadRemaining - cost);
+        this.threadPath.push(bobbinIndex);
+        if (this.threadPath.length > 10) {
+          this.threadPath.shift();
+        }
+      }
+
+      this.activeBobbinIndex = bobbinIndex;
+      target.windLevel = Math.min(1, target.windLevel + 0.2);
+      target.spoolAngle += 1.4;
+
+      const expectedIdx = this.designatedOrder[this.designatedStep];
+      if (bobbinIndex === expectedIdx) {
+        this.designatedStep += 1;
+        this.score += 1;
+        if (this.designatedStep >= this.designatedOrder.length) {
+          this.score += 5;
+          this.designatedStep = 0;
+          // Rotate next target order
+          this.designatedOrder.push(this.designatedOrder.shift());
+          this.showThreadMessage("Pattern wound! +5 bonus");
+        } else {
+          const next = this.bobbins[this.designatedOrder[this.designatedStep]];
+          this.showThreadMessage(`Wound [${target.id}]! Next: [${next.id}] ${next.label}`);
+        }
+      } else {
+        const expected = this.bobbins[expectedIdx];
+        this.showThreadMessage(`Linked to [${target.id}] — target is [${expected.id}] ${expected.label}`);
+      }
+
+      if (this.score > this.bestScore) {
+        this.bestScore = this.score;
+        localStorage.setItem("canvas_starter_best", String(this.bestScore));
+      }
+      this.syncHud();
+    }
+
     render(ctx) {
       this.renderEnvironment(ctx);
+      this.renderThreadConnections(ctx);
       this.renderAlignmentGuide(ctx);
       this.renderTarget(ctx);
       this.renderPlayer(ctx);
+      this.renderSpoolMeter(ctx);
+      this.renderThreadBanner(ctx);
 
       if (this.state === GameState.PAUSED) {
         this.renderOverlay(ctx, "PAUSED", "Press P or Escape to resume");
       } else if (this.state === GameState.GAME_OVER) {
         this.renderOverlay(ctx, "GAME OVER", "Press Enter or Space to restart");
+      }
+    }
+
+    renderSpoolMeter(ctx) {
+      const ratio = Math.max(0, Math.min(1, this.threadRemaining / this.threadMax));
+      const x = 18;
+      const y = GAME_HEIGHT - 54;
+      const w = 188;
+      const h = 38;
+
+      ctx.save();
+      // Meter backing panel
+      ctx.fillStyle = "rgba(24, 16, 10, 0.86)";
+      ctx.strokeStyle = ratio <= 0.2 ? "rgba(239, 68, 68, 0.8)" : "rgba(245, 185, 66, 0.48)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      // Mini spool icon on the left
+      const sx = x + 22;
+      const sy = y + h / 2;
+      ctx.fillStyle = "#5c3b1c";
+      ctx.strokeStyle = "#fde68a";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      const fillColor =
+        ratio <= 0.2 ? "#ef4444" : ratio <= 0.45 ? "#f59e0b" : "#fbbf24";
+      ctx.fillStyle = fillColor;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 3 + ratio * 6, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#1c1207";
+      ctx.beginPath();
+      ctx.arc(sx, sy, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Label & numeric readout
+      const barX = x + 42;
+      const barW = w - 56;
+      ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.fillStyle = "#d6c3a5";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      ctx.fillText("SPOOL", barX, y + 6);
+
+      ctx.fillStyle = ratio <= 0.2 ? "#fca5a5" : "#fef3c7";
+      ctx.textAlign = "right";
+      ctx.fillText(`${Math.round(this.threadRemaining)}/${this.threadMax}`, barX + barW, y + 6);
+
+      // Horizontal thread bar
+      const barY = y + 22;
+      ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
+      ctx.beginPath();
+      ctx.roundRect(barX, barY, barW, 8, 999);
+      ctx.fill();
+
+      if (ratio > 0) {
+        ctx.fillStyle = fillColor;
+        ctx.beginPath();
+        ctx.roundRect(barX, barY, Math.max(6, barW * ratio), 8, 999);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    renderThreadConnections(ctx) {
+      if (this.threadPath.length < 2) return;
+
+      const flow = (this.time * 55) % 28;
+      ctx.save();
+      for (let i = 0; i < this.threadPath.length - 1; i++) {
+        const a = this.bobbins[this.threadPath[i]];
+        const b = this.bobbins[this.threadPath[i + 1]];
+
+        // Base taut-curved thread between bobbins
+        const midX = (a.x + b.x) * 0.5;
+        const midY = (a.y + b.y) * 0.5 + 16;
+
+        ctx.strokeStyle = "rgba(253, 230, 138, 0.72)";
+        ctx.lineWidth = 3;
+        ctx.shadowColor = "rgba(251, 191, 36, 0.55)";
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.quadraticCurveTo(midX, midY, b.x, b.y);
+        ctx.stroke();
+
+        // Moving golden highlight dashes showing thread movement direction
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([7, 21]);
+        ctx.lineDashOffset = -flow;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.quadraticCurveTo(midX, midY, b.x, b.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.restore();
+    }
+
+    renderThreadBanner(ctx) {
+      if (this.state !== GameState.PLAYING) return;
+      const expectedIdx = this.designatedOrder[this.designatedStep];
+      const expected = this.bobbins[expectedIdx];
+
+      // Subtle pulsing target ring around the next designated bobbin
+      ctx.save();
+      const pulse = 1 + Math.sin(this.time * 5.5) * 0.14;
+      ctx.strokeStyle = "#fde68a";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.arc(expected.x, expected.y, (expected.radius + 17) * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // Status pill at top center of the canvas
+      if (this.threadMessageTimer > 0 && this.threadMessage) {
+        ctx.save();
+        ctx.font = "600 13px system-ui, -apple-system, sans-serif";
+        const textW = ctx.measureText(this.threadMessage).width;
+        const padX = 16;
+        const boxW = textW + padX * 2;
+        const x = (GAME_WIDTH - boxW) / 2;
+        const y = 18;
+
+        ctx.fillStyle = "rgba(28, 18, 10, 0.82)";
+        ctx.strokeStyle = "rgba(251, 191, 36, 0.55)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(x, y, boxW, 28, 999);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#fef3c7";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(this.threadMessage, GAME_WIDTH / 2, y + 14);
+        ctx.restore();
       }
     }
 
