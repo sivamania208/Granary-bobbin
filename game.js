@@ -82,9 +82,14 @@
       this.player = {
         x: GAME_WIDTH / 2,
         y: GAME_HEIGHT / 2,
-        radius: 18,
+        radius: 22,
         speed: 280,
+        spoolAngle: 0,
+        windLevel: 0.25, // 0..1 visible thread wound on spool
+        isWinding: false,
       };
+
+      this.anchor = { x: GAME_WIDTH / 2, y: 122 };
 
       this.target = {
         x: 200,
@@ -167,6 +172,9 @@
       this.score = 0;
       this.player.x = GAME_WIDTH / 2;
       this.player.y = GAME_HEIGHT / 2;
+      this.player.spoolAngle = 0;
+      this.player.windLevel = 0.25;
+      this.player.isWinding = false;
       this.spawnTarget();
       this.syncHud();
       this.setState(GameState.PLAYING);
@@ -227,6 +235,21 @@
       this.player.x = Math.max(r, Math.min(GAME_WIDTH - r, this.player.x));
       this.player.y = Math.max(r, Math.min(GAME_HEIGHT - r, this.player.y));
 
+      // Bobbin spool rotation & winding state
+      const moving = dx !== 0 || dy !== 0;
+      const manualWind = this.input.isDown("Space");
+      this.player.isWinding = moving || manualWind;
+
+      if (manualWind) {
+        this.player.spoolAngle += dt * 11;
+        this.player.windLevel = Math.min(1, this.player.windLevel + dt * 0.22);
+      } else if (moving) {
+        this.player.spoolAngle += dt * (dx !== 0 ? Math.sign(dx) * 6.5 : 5);
+        this.player.windLevel = Math.max(0.1, this.player.windLevel - dt * 0.03);
+      } else {
+        this.player.spoolAngle += dt * 0.6;
+      }
+
       // Simple circle-circle collision with collectible target
       const distX = this.player.x - this.target.x;
       const distY = this.player.y - this.target.y;
@@ -234,6 +257,7 @@
 
       if (distX * distX + distY * distY <= hitDist * hitDist) {
         this.score += 1;
+        this.player.windLevel = Math.min(1, this.player.windLevel + 0.15);
         if (this.score > this.bestScore) {
           this.bestScore = this.score;
           localStorage.setItem("canvas_starter_best", String(this.bestScore));
@@ -596,17 +620,110 @@
     }
 
     renderPlayer(ctx) {
+      const p = this.player;
+
+      // 1. Visible golden thread connecting headhouse anchor to the bobbin spool
       ctx.save();
-      ctx.fillStyle = "#38bdf8";
-      ctx.shadowColor = "rgba(56, 189, 248, 0.6)";
-      ctx.shadowBlur = 16;
+      const midX = (this.anchor.x + p.x) * 0.5;
+      const midY = (this.anchor.y + p.y) * 0.5 + (p.isWinding ? 0 : 10);
+
+      // Anchor pulley wheel
+      ctx.fillStyle = "#4b3c31";
+      ctx.strokeStyle = "#d97706";
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(this.player.x, this.player.y, this.player.radius, 0, Math.PI * 2);
+      ctx.arc(this.anchor.x, this.anchor.y, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Thread line
+      ctx.strokeStyle = p.isWinding ? "#fde68a" : "rgba(251, 191, 36, 0.85)";
+      ctx.lineWidth = 2.5;
+      ctx.shadowColor = "rgba(251, 191, 36, 0.5)";
+      ctx.shadowBlur = p.isWinding ? 10 : 4;
+      ctx.beginPath();
+      ctx.moveTo(this.anchor.x, this.anchor.y);
+      ctx.quadraticCurveTo(midX, midY, p.x, p.y - 6);
+      ctx.stroke();
+      ctx.restore();
+
+      // 2. Winding gauge ring around the bobbin
+      ctx.save();
+      const gaugeRadius = p.radius + 9;
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, gaugeRadius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const startAngle = -Math.PI / 2;
+      const endAngle = startAngle + Math.PI * 2 * p.windLevel;
+      ctx.strokeStyle = p.windLevel >= 0.9 ? "#34d399" : "#fbbf24";
+      ctx.lineWidth = 4;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, gaugeRadius, startAngle, endAngle);
+      ctx.stroke();
+      ctx.restore();
+
+      // 3. Rotating bobbin spool body
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.spoolAngle);
+
+      // Outer wooden flange
+      const flangeGrad = ctx.createRadialGradient(-4, -4, 3, 0, 0, p.radius);
+      flangeGrad.addColorStop(0, "#b45309");
+      flangeGrad.addColorStop(0.7, "#78350f");
+      flangeGrad.addColorStop(1, "#451a03");
+      ctx.fillStyle = flangeGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = "#fde68a";
+      ctx.stroke();
+
+      // Wound golden thread thickness scales with windLevel
+      const threadRadius = 8 + p.windLevel * (p.radius - 10);
+      ctx.fillStyle = "#f59e0b";
+      ctx.beginPath();
+      ctx.arc(0, 0, threadRadius, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = "#e0f2fe";
+      // Winding spoke markers so rotation is clearly visible
+      ctx.strokeStyle = "#fef3c7";
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * 6, Math.sin(a) * 6);
+        ctx.lineTo(Math.cos(a) * (p.radius - 2), Math.sin(a) * (p.radius - 2));
+        ctx.stroke();
+      }
+
+      // Center brass spindle hole
+      ctx.fillStyle = "#1c1207";
+      ctx.beginPath();
+      ctx.arc(0, 0, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#fcd34d";
+      ctx.lineWidth = 1.5;
       ctx.stroke();
+      ctx.restore();
+
+      // 4. Compact winding % indicator beneath the bobbin
+      ctx.save();
+      const pct = Math.round(p.windLevel * 100);
+      ctx.font = "700 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.fillStyle = p.isWinding ? "#fef3c7" : "#d6c3a5";
+      ctx.fillText(
+        `${p.isWinding ? "WINDING" : "SPOOL"} ${pct}%`,
+        p.x,
+        p.y + gaugeRadius + 6
+      );
       ctx.restore();
     }
 
