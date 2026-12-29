@@ -244,11 +244,7 @@
     }
 
     render(ctx) {
-      // Background
-      ctx.fillStyle = "#0b1120";
-      ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
-
-      this.renderGrid(ctx);
+      this.renderEnvironment(ctx);
       this.renderTarget(ctx);
       this.renderPlayer(ctx);
 
@@ -259,21 +255,330 @@
       }
     }
 
-    renderGrid(ctx) {
-      const step = 40;
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.08)";
-      ctx.lineWidth = 1;
+    renderEnvironment(ctx) {
+      // 1. Warm dusk harvest sky gradient
+      const sky = ctx.createLinearGradient(0, 0, 0, GAME_HEIGHT);
+      sky.addColorStop(0, "#1c1510");
+      sky.addColorStop(0.55, "#2b1f14");
+      sky.addColorStop(1, "#16100a");
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
 
+      // Subtle warm horizon glow
+      const glow = ctx.createRadialGradient(
+        GAME_WIDTH * 0.5,
+        GAME_HEIGHT * 0.48,
+        40,
+        GAME_WIDTH * 0.5,
+        GAME_HEIGHT * 0.48,
+        420
+      );
+      glow.addColorStop(0, "rgba(217, 119, 6, 0.14)");
+      glow.addColorStop(1, "rgba(217, 119, 6, 0)");
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+      // 2. Background silos & headhouse
+      this.renderSilos(ctx);
+
+      // 3. Chute pathways connecting silos to terraces
+      this.renderChutes(ctx);
+
+      // 4. Industrial gears & pipes
+      this.renderIndustrialDecor(ctx);
+
+      // 5. Terraced wooden platforms
+      this.renderTerraces(ctx);
+
+      // 6. Hanging warm lantern lights
+      this.renderLanterns(ctx);
+    }
+
+    renderSilos(ctx) {
+      // Elevated conveyor bridge connecting silos
+      ctx.fillStyle = "#3a2e25";
+      ctx.fillRect(60, 108, 680, 26);
+      ctx.strokeStyle = "#5c493a";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(60, 108, 680, 26);
+
+      // Tall central headhouse
+      const hx = 345;
+      ctx.fillStyle = "#2f241c";
+      ctx.fillRect(hx, 44, 110, 420);
+      ctx.strokeStyle = "#4d3c2e";
+      ctx.strokeRect(hx, 44, 110, 420);
+
+      // Headhouse roof cap
+      ctx.fillStyle = "#4a3828";
       ctx.beginPath();
-      for (let x = step; x < GAME_WIDTH; x += step) {
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, GAME_HEIGHT);
+      ctx.moveTo(hx - 10, 44);
+      ctx.lineTo(hx + 55, 16);
+      ctx.lineTo(hx + 120, 44);
+      ctx.closePath();
+      ctx.fill();
+
+      // Headhouse arched window
+      ctx.fillStyle = "rgba(251, 191, 36, 0.25)";
+      ctx.fillRect(hx + 34, 62, 42, 26);
+      ctx.strokeStyle = "#785c3a";
+      ctx.strokeRect(hx + 34, 62, 42, 26);
+
+      // Cylindrical grain silos (left and right pairs)
+      const silos = [
+        { x: 55, y: 120, w: 96, h: 480 },
+        { x: 162, y: 145, w: 108, h: 455 },
+        { x: 530, y: 145, w: 108, h: 455 },
+        { x: 649, y: 120, w: 96, h: 480 },
+      ];
+
+      for (const s of silos) {
+        const bodyGrad = ctx.createLinearGradient(s.x, 0, s.x + s.w, 0);
+        bodyGrad.addColorStop(0, "#2d231c");
+        bodyGrad.addColorStop(0.32, "#544335");
+        bodyGrad.addColorStop(0.62, "#3f3227");
+        bodyGrad.addColorStop(1, "#221a14");
+        ctx.fillStyle = bodyGrad;
+        ctx.fillRect(s.x, s.y, s.w, s.h);
+
+        // Domed silo roof
+        ctx.beginPath();
+        ctx.ellipse(s.x + s.w / 2, s.y, s.w / 2, 22, 0, Math.PI, 0);
+        ctx.fillStyle = "#5c4a3b";
+        ctx.fill();
+        ctx.strokeStyle = "#261d17";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Horizontal metal seam bands
+        ctx.strokeStyle = "rgba(20, 14, 10, 0.45)";
+        ctx.lineWidth = 2;
+        for (let y = s.y + 44; y < GAME_HEIGHT; y += 56) {
+          ctx.beginPath();
+          ctx.moveTo(s.x, y);
+          ctx.lineTo(s.x + s.w, y);
+          ctx.stroke();
+        }
       }
-      for (let y = step; y < GAME_HEIGHT; y += step) {
-        ctx.moveTo(0, y);
-        ctx.lineTo(GAME_WIDTH, y);
+    }
+
+    renderChutes(ctx) {
+      const chutes = [
+        { x1: 150, y1: 185, x2: 330, y2: 295 },
+        { x1: 650, y1: 185, x2: 470, y2: 295 },
+        { x1: 270, y1: 315, x2: 120, y2: 435 },
+        { x1: 530, y1: 315, x2: 680, y2: 435 },
+      ];
+
+      const flowOffset = (this.time * 48) % 24;
+
+      for (const c of chutes) {
+        // Outer steel chute body
+        ctx.save();
+        ctx.strokeStyle = "#3b2f26";
+        ctx.lineWidth = 22;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(c.x1, c.y1);
+        ctx.lineTo(c.x2, c.y2);
+        ctx.stroke();
+
+        // Inner chute trough
+        ctx.strokeStyle = "#5c493a";
+        ctx.lineWidth = 14;
+        ctx.beginPath();
+        ctx.moveTo(c.x1, c.y1);
+        ctx.lineTo(c.x2, c.y2);
+        ctx.stroke();
+
+        // Animated golden grain streaks sliding down the chute
+        ctx.strokeStyle = "rgba(251, 191, 36, 0.42)";
+        ctx.lineWidth = 4;
+        ctx.setLineDash([8, 16]);
+        ctx.lineDashOffset = -flowOffset;
+        ctx.beginPath();
+        ctx.moveTo(c.x1, c.y1);
+        ctx.lineTo(c.x2, c.y2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    renderIndustrialDecor(ctx) {
+      // Rotating iron gears tucked near the headhouse and side silos
+      this.drawGear(ctx, 320, 180, 26, 8, this.time * 0.45);
+      this.drawGear(ctx, 480, 180, 26, 8, -this.time * 0.45);
+      this.drawGear(ctx, 400, 390, 34, 10, this.time * 0.3);
+
+      // Vertical iron ladder on left silo
+      ctx.strokeStyle = "rgba(180, 150, 120, 0.28)";
+      ctx.lineWidth = 2;
+      const lx = 112;
+      ctx.beginPath();
+      ctx.moveTo(lx, 128);
+      ctx.lineTo(lx, 540);
+      ctx.moveTo(lx + 16, 128);
+      ctx.lineTo(lx + 16, 540);
+      for (let y = 142; y < 540; y += 20) {
+        ctx.moveTo(lx, y);
+        ctx.lineTo(lx + 16, y);
       }
       ctx.stroke();
+
+      // Subtle vertical pipes on right silo
+      ctx.strokeStyle = "#4b3c31";
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.moveTo(690, 128);
+      ctx.lineTo(690, 560);
+      ctx.stroke();
+      ctx.fillStyle = "#6b5544";
+      for (let y = 190; y < 550; y += 110) {
+        ctx.fillRect(682, y, 16, 6);
+      }
+    }
+
+    drawGear(ctx, x, y, radius, teeth, angle) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.fillStyle = "#423429";
+      ctx.strokeStyle = "#221912";
+      ctx.lineWidth = 2;
+
+      ctx.beginPath();
+      const outer = radius + 6;
+      const inner = radius - 3;
+      const step = (Math.PI * 2) / teeth;
+      for (let i = 0; i < teeth; i++) {
+        const a0 = i * step;
+        const a1 = a0 + step * 0.25;
+        const a2 = a0 + step * 0.5;
+        const a3 = a0 + step * 0.75;
+        if (i === 0) ctx.moveTo(Math.cos(a0) * inner, Math.sin(a0) * inner);
+        else ctx.lineTo(Math.cos(a0) * inner, Math.sin(a0) * inner);
+        ctx.lineTo(Math.cos(a1) * outer, Math.sin(a1) * outer);
+        ctx.lineTo(Math.cos(a2) * outer, Math.sin(a2) * outer);
+        ctx.lineTo(Math.cos(a3) * inner, Math.sin(a3) * inner);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Hub
+      ctx.fillStyle = "#221912";
+      ctx.beginPath();
+      ctx.arc(0, 0, radius * 0.35, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    renderTerraces(ctx) {
+      const terraces = [
+        { x: 20, y: 210, w: 190, h: 18 },
+        { x: 590, y: 210, w: 190, h: 18 },
+        { x: 250, y: 315, w: 300, h: 18 },
+        { x: 40, y: 445, w: 230, h: 20 },
+        { x: 530, y: 445, w: 230, h: 20 },
+        { x: 0, y: 562, w: GAME_WIDTH, h: 38 },
+      ];
+
+      for (const t of terraces) {
+        // Diagonal timber support trusses beneath non-ground terraces
+        if (t.y < 550) {
+          ctx.strokeStyle = "#3a2515";
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(t.x + 14, t.y + t.h);
+          ctx.lineTo(t.x + 14, t.y + t.h + 36);
+          ctx.lineTo(t.x + 48, t.y + t.h);
+          ctx.moveTo(t.x + t.w - 14, t.y + t.h);
+          ctx.lineTo(t.x + t.w - 14, t.y + t.h + 36);
+          ctx.lineTo(t.x + t.w - 48, t.y + t.h);
+          ctx.stroke();
+        }
+
+        // Main wooden deck beam
+        const woodGrad = ctx.createLinearGradient(0, t.y, 0, t.y + t.h);
+        woodGrad.addColorStop(0, "#7c5228");
+        woodGrad.addColorStop(0.5, "#5c3b1c");
+        woodGrad.addColorStop(1, "#3d2611");
+        ctx.fillStyle = woodGrad;
+        ctx.fillRect(t.x, t.y, t.w, t.h);
+
+        ctx.strokeStyle = "#2b1a0c";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(t.x, t.y, t.w, t.h);
+
+        // Vertical plank dividers
+        ctx.strokeStyle = "rgba(32, 18, 8, 0.55)";
+        ctx.lineWidth = 1.5;
+        for (let px = t.x + 24; px < t.x + t.w; px += 24) {
+          ctx.beginPath();
+          ctx.moveTo(px, t.y);
+          ctx.lineTo(px, t.y + t.h);
+          ctx.stroke();
+        }
+
+        // Guardrail posts & rail on upper decks
+        if (t.y < 550) {
+          ctx.strokeStyle = "rgba(180, 130, 75, 0.4)";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(t.x, t.y - 16);
+          ctx.lineTo(t.x + t.w, t.y - 16);
+          for (let rx = t.x + 8; rx < t.x + t.w; rx += 42) {
+            ctx.moveTo(rx, t.y - 16);
+            ctx.lineTo(rx, t.y);
+          }
+          ctx.stroke();
+        }
+      }
+
+      // Grain sacks resting on the bottom terrace
+      const sacks = [
+        { x: 58, y: 550, w: 28, h: 16 },
+        { x: 84, y: 552, w: 26, h: 14 },
+        { x: 710, y: 550, w: 30, h: 16 },
+        { x: 738, y: 546, w: 24, h: 20 },
+      ];
+      for (const s of sacks) {
+        ctx.fillStyle = "#8a6d4b";
+        ctx.strokeStyle = "#4a3824";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(s.x, s.y, s.w, s.h, 6);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    renderLanterns(ctx) {
+      const lanterns = [
+        { x: 115, y: 134 },
+        { x: 400, y: 134 },
+        { x: 685, y: 134 },
+      ];
+      const flicker = 0.88 + Math.sin(this.time * 6.5) * 0.12;
+
+      for (const l of lanterns) {
+        ctx.save();
+        // Warm glow halo
+        const halo = ctx.createRadialGradient(l.x, l.y + 8, 2, l.x, l.y + 8, 42);
+        halo.addColorStop(0, `rgba(251, 191, 36, ${0.38 * flicker})`);
+        halo.addColorStop(1, "rgba(251, 191, 36, 0)");
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(l.x, l.y + 8, 42, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Bulb
+        ctx.fillStyle = "#fde68a";
+        ctx.beginPath();
+        ctx.arc(l.x, l.y + 8, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
     }
 
     renderTarget(ctx) {
